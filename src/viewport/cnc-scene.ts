@@ -1,3 +1,4 @@
+import {stairFlatGeometry} from './stair-mesh';
 import * as THREE from 'three';
 import {acrossSign, type FaceSign} from '../cnc/parts';
 import type {Placement,Rect} from '../cnc/nesting';
@@ -54,7 +55,7 @@ export function drawCncScene(model: THREE.Group, scene: CncScene, selection: str
   }
   for (const placement of scene.parts) {
     const {part, rotated, x, y, width, height} = placement, active = selectedIds.includes(part.id);
-    const geometry = panelDisplayGeometry(part.panel, part.cuts, part.holes);
+    const geometry = part.stockKey.startsWith('["stairs",')?stairFlatGeometry(part):panelDisplayGeometry(part.panel, part.cuts, part.holes);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
       color: active ? theme.selected : theme.panel, roughness: .84, polygonOffset: true,
       polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: mode !== 'solid',

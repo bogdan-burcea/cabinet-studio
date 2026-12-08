@@ -4,7 +4,7 @@ import {groupPartsByStock,type FlatPart} from './parts';
 export type SheetSettings=Record<string,StockSheet>;
 export function planSheets(parts:FlatPart[],settings:SheetSettings,allowance:number,overrides:Record<string,NestOverride>={}){
  const groups=[...groupPartsByStock(parts)].map(([key,entries])=>{
-  const options=settings[key]??defaultSheet;
+  const options={...(settings[key]??defaultSheet),rotate:true};
   const stock={...options,gap:options.gap+allowance};
   return {key,entries,options,stock,layout:nestAssignedStock(entries,stock,overrides)};
  });

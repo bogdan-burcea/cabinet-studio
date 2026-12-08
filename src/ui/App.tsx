@@ -1,5 +1,10 @@
+import {evaluateStairAssembly,assemblySettings} from '../rules/stair-assembly';
+import {stairFlatPart} from '../cnc/stairs';
+import type {Stairs} from '../domain/stairs';
 import {EdgeBandingInspector} from './EdgeBandingInspector';
 import {AssemblyWorkspace,type AssemblyApi} from './AssemblyWorkspace';
+import {StairsWorkspace,type StairsApi} from './StairsWorkspace';
+import {deserializeStairs} from '../persistence/stairs';
 import {deserializeAssembly} from '../persistence/assembly';
 import {LIBRARY_WORKING_COPY_KEY,LibraryWorkingCopy,readLibrary,findLibrarySnapshot} from '../persistence/library';
 import {LibrarySaveDialog} from './LibrarySaveDialog';
@@ -84,6 +89,7 @@ export function App(){
  const [cabinetStepProgress,setCabinetStepProgress]=useState('');
  const assemblyApi=useRef<AssemblyApi|null>(null),assemblyBuildLink=useRef<{itemId:string;cabinetId:string}|null>(restoredAssemblyBuildLink()),[assemblyHistory,setAssemblyHistory]=useState({canUndo:false,canRedo:false});
  function linkAssemblyBuild(next:{itemId:string;cabinetId:string}|null){assemblyBuildLink.current=next;try{localStorage.setItem(ASSEMBLY_BUILD_LINK_KEY,JSON.stringify(next));}catch{}}
+ const stairsApi=useRef<StairsApi|null>(null),[stairsHistory,setStairsHistory]=useState({canUndo:false,canRedo:false});
  const [workspace,setWorkspace]=useState<Workspace>('box');
  const [savingLibrary,setSavingLibrary]=useState(false),savingLibraryRef=useRef(false);
  const [librarySaveChoice,setLibrarySaveChoice]=useState<{source:Cabinet;entryId:string}|null>(null);
@@ -95,8 +101,11 @@ export function App(){
  const [costsOpen,setCostsOpen]=useState(false),costTrigger=useRef<HTMLDivElement>(null);
  function closeCosts(){setCostsOpen(false);costTrigger.current?.querySelector('button')?.focus();}
  const cncHistory=useRef<PlacementHistory|null>(null),[cutHistory,setCutHistory]=useState({canUndo:false,canRedo:false});
- const undo=()=>workspace==='assembly'?assemblyApi.current?.undo():workspace==='cnc'?cncHistory.current?.undo():store.undo(),redo=()=>workspace==='assembly'?assemblyApi.current?.redo():workspace==='cnc'?cncHistory.current?.redo():store.redo();
+ const undo=()=>workspace==='stairs'?stairsApi.current?.undo():workspace==='assembly'?assemblyApi.current?.undo():workspace==='cnc'?cncHistory.current?.undo():store.undo(),redo=()=>workspace==='stairs'?stairsApi.current?.redo():workspace==='assembly'?assemblyApi.current?.redo():workspace==='cnc'?cncHistory.current?.redo():store.redo();
  const [sheetSettings,setSheetSettings]=useState<SheetSettings>({});
+ const [cutSource,setCutSource]=useState<'cabinet'|'stairs'>('cabinet'),[stairPlan,setStairPlan]=useState<Stairs|null>(null),[stairSheetSettings,setStairSheetSettings]=useState<SheetSettings>({});
+ const stairMachining=useMemo(()=>stairPlan?evaluateStairAssembly(stairPlan):null,[stairPlan]);
+ const stairCutParts=useMemo(()=>stairMachining&&!stairMachining.issues.length?stairMachining.parts.map(stairFlatPart):[],[stairMachining]);
  const snapshot=useSyncExternalStore(store.subscribe,store.getSnapshot),cabinet=snapshot.preview??snapshot.committed;
  const evaluated=useMemo(()=>{const model=evaluate(cabinet),issue=drawerOpeningIssue(model);return issue?{...model,issues:[...model.issues,issue]}:model;},[cabinet]);
  useEffect(()=>{if(startup.recovery&&snapshot.committed.id===startup.cabinet.id)return;const link=assemblyBuildLink.current,itemId=assemblyApi.current?.syncBuild(snapshot.committed,link?.cabinetId===snapshot.committed.id?link.itemId:undefined);if(itemId)linkAssemblyBuild({itemId,cabinetId:snapshot.committed.id});},[snapshot.committed]);
@@ -167,7 +176,7 @@ export function App(){
    if((e.metaKey||e.ctrlKey)&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();e.shiftKey||e.key.toLowerCase()==='y'?redo():undo();}
   }
   window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
- },[selectedIds,workspace]);
+ },[selectedIds,workspace,cutSource]);
  useEffect(()=>{const feedback=(e:Event)=>{const d=(e as CustomEvent<{message:string;error:boolean}>).detail;setNotice(d.message,d.error);};window.addEventListener('cabinet-input-feedback',feedback);return()=>window.removeEventListener('cabinet-input-feedback',feedback);},[]);
  const review=evaluated.issues.filter(i=>i.code.startsWith('machining-'));
  const constructionPart=selection===`${cabinet.id}/panel/top`?'top':selection===`${cabinet.id}/panel/back`?'back':undefined;
@@ -229,12 +238,12 @@ export function App(){
   const selected=e.target.files?.[0];e.target.value='';if(!selected)return;
   try{
    if(selected.size>10_000_000)throw new Error('Choose a file smaller than 10 MB.');
-   const revision=store.getSnapshot().revision,assemblyRevision=assemblyApi.current?.revision();
-   const text=await selected.text();if(revision!==store.getSnapshot().revision)throw Error('The cabinet changed while opening the file. Open it again.');if(JSON.parse(text)?.format==='wemakebox-assembly'){if(assemblyRevision!==assemblyApi.current?.revision())throw Error('The assembly changed while opening the file. Open it again.');assemblyApi.current?.replace(deserializeAssembly(text));setWorkspace('assembly');return;}
+   const revision=store.getSnapshot().revision,assemblyRevision=assemblyApi.current?.revision(),stairsRevision=stairsApi.current?.revision();
+   const text=await selected.text();if(revision!==store.getSnapshot().revision)throw Error('The cabinet changed while opening the file. Open it again.');if(JSON.parse(text)?.format==='wemakebox-stairs'){if(stairsRevision!==stairsApi.current?.revision())throw Error('The stairs changed while opening the file. Open it again.');stairsApi.current?.replace(deserializeStairs(text));setWorkspace('stairs');setNotice('');return;}if(JSON.parse(text)?.format==='wemakebox-assembly'){if(assemblyRevision!==assemblyApi.current?.revision())throw Error('The assembly changed while opening the file. Open it again.');assemblyApi.current?.replace(deserializeAssembly(text));setWorkspace('assembly');return;}
    if(selected.size>2_000_000)throw new Error('Choose a cabinet file smaller than 2 MB.');
    const next=named(readSimpleCabinet(text));
    if(revision!==store.getSnapshot().revision)throw new Error('The cabinet changed while opening the file. Open it again.');
-   if(commit(next,true,false)){linkAssemblyBuild(null);workingCopy.current!.link(store.getSnapshot().committed,null);setSelection(next.id);setNotice('');}
+   if(commit(next,true,false)){linkAssemblyBuild(null);workingCopy.current!.link(store.getSnapshot().committed,null);setSelection(next.id);if(workspace==='stairs')setWorkspace('box');setNotice('');}
   }catch(error){setNotice((error as Error).message,true);}
  }
  async function exportCabinetStep(){
@@ -253,7 +262,7 @@ export function App(){
  }
  const notification=(snapshot.error||notice||reviewNotice)&&<Notice message={snapshot.error||notice||reviewNotice} persistent={!snapshot.error&&!notice&&!!reviewNotice&&drawerOpeningReview} error={!!snapshot.error||!!notice&&noticeError||!notice&&!!reviewNotice} onAction={!snapshot.error&&!notice&&reviewNotice?()=>{if(workspace==='box')resolveMachining(review);else {setDismissedReview(reviewKey);setSelection(cabinet.id);setWorkspace('box');resolveMachining(review);}}:undefined} onDismiss={()=>{if(snapshot.error)store.cancel();setNotice('');setDismissedReview(reviewKey);}}/>;
  return <div className="app-shell simple-workspace">
-  <header className="app-header"><div className="brand"><span className="brand-symbol"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><use href={`${import.meta.env.BASE_URL}assets/wemakebox.svg#mark`}/></svg></span><span>WeMakeBox</span></div><div className="workspace-navigation"><WorkspaceTabs value={workspace} onChange={next=>{store.cancel();setWorkspace(next);}}/></div><div className="document-actions"><div className="history-actions"><IconButton icon="undo" label="Undo (⌘Z)" disabled={!(workspace==='assembly'?assemblyHistory.canUndo:workspace==='cnc'?cutHistory.canUndo:snapshot.canUndo)} onClick={undo}/><IconButton icon="redo" label="Redo (⇧⌘Z)" disabled={!(workspace==='assembly'?assemblyHistory.canRedo:workspace==='cnc'?cutHistory.canRedo:snapshot.canRedo)} onClick={redo}/></div><span className="header-separator" aria-hidden="true"/><div ref={costTrigger}><IconButton icon="utilities" label="Utilities" aria-haspopup="dialog" aria-expanded={costsOpen} aria-controls="cost-estimate" onClick={()=>setCostsOpen(open=>!open)}/></div><div ref={libraryTrigger}><IconButton icon="library" label="Library" disabled={savingLibrary} aria-haspopup="dialog" aria-expanded={libraryOpen} aria-controls="cabinet-library" onClick={()=>setLibraryOpen(true)}/></div><span className="header-separator" aria-hidden="true"/><IconButton icon="new" label={workspace==='assembly'?'New assembly':'New cabinet'} onClick={()=>{if(workspace==='assembly'){assemblyApi.current?.newAssembly();return;}commit({...createCabinet(),name:'Cabinet',cabinetType:'base'});setNotice('New cabinet. Undo returns to your previous cabinet.');}}/><IconButton icon="open" label={workspace==='assembly'?'Open assembly':'Open cabinet'} onClick={()=>file.current?.click()}/><IconButton icon="save" label="Download" onClick={()=>{if(workspace==='assembly'){assemblyApi.current?.download();return;}downloadCabinet({...snapshot.committed,name:snapshot.committed.name==='Untitled cabinet'?'Cabinet':snapshot.committed.name});setNotice('');}}/><span className="header-separator" aria-hidden="true"/><IconButton icon={theme==='graphite'?'sun':'moon'} label={`Switch to ${theme==='graphite'?'light':'dark'} mode`} onClick={()=>setTheme(theme==='graphite'?'linen':'graphite')}/><input ref={file} type="file" accept=".json,application/json" hidden onChange={load}/></div></header>
+  <header className="app-header"><div className="brand"><span className="brand-symbol"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><use href={`${import.meta.env.BASE_URL}assets/wemakebox.svg#mark`}/></svg></span><span>WeMakeBox</span></div><div className="workspace-navigation"><WorkspaceTabs value={workspace} onChange={next=>{store.cancel();setWorkspace(next);}}/></div><div className="document-actions"><div className="history-actions"><IconButton icon="undo" label="Undo (⌘Z)" disabled={!(workspace==='stairs'?stairsHistory.canUndo:workspace==='assembly'?assemblyHistory.canUndo:workspace==='cnc'?cutHistory.canUndo:snapshot.canUndo)} onClick={undo}/><IconButton icon="redo" label="Redo (⇧⌘Z)" disabled={!(workspace==='stairs'?stairsHistory.canRedo:workspace==='assembly'?assemblyHistory.canRedo:workspace==='cnc'?cutHistory.canRedo:snapshot.canRedo)} onClick={redo}/></div><span className="header-separator" aria-hidden="true"/><div ref={costTrigger}><IconButton icon="utilities" label="Utilities" disabled={workspace==='stairs'} aria-haspopup="dialog" aria-expanded={costsOpen} aria-controls="cost-estimate" onClick={()=>setCostsOpen(open=>!open)}/></div><div ref={libraryTrigger}><IconButton icon="library" label="Library" disabled={savingLibrary||workspace==='stairs'} aria-haspopup="dialog" aria-expanded={libraryOpen} aria-controls="cabinet-library" onClick={()=>setLibraryOpen(true)}/></div><span className="header-separator" aria-hidden="true"/><IconButton icon="new" label={workspace==='stairs'?'New stairs':workspace==='assembly'?'New assembly':'New cabinet'} onClick={()=>{if(workspace==='stairs'){stairsApi.current?.newKit();return;}if(workspace==='assembly'){assemblyApi.current?.newAssembly();return;}commit({...createCabinet(),name:'Cabinet',cabinetType:'base'});setNotice('New cabinet. Undo returns to your previous cabinet.');}}/><IconButton icon="open" label={workspace==='stairs'?'Open stairs':workspace==='assembly'?'Open assembly':'Open cabinet'} onClick={()=>file.current?.click()}/><IconButton icon="save" label="Download" onClick={()=>{if(workspace==='stairs'){stairsApi.current?.download();return;}if(workspace==='assembly'){assemblyApi.current?.download();return;}downloadCabinet({...snapshot.committed,name:snapshot.committed.name==='Untitled cabinet'?'Cabinet':snapshot.committed.name});setNotice('');}}/><span className="header-separator" aria-hidden="true"/><IconButton icon={theme==='graphite'?'sun':'moon'} label={`Switch to ${theme==='graphite'?'light':'dark'} mode`} onClick={()=>setTheme(theme==='graphite'?'linen':'graphite')}/><input ref={file} type="file" accept=".json,application/json" hidden onChange={load}/></div></header>
   <main className="workspace" id="workspace-box" role="tabpanel" aria-labelledby="workspace-tab-0" hidden={workspace!=='box'}>
    <Structure simple cabinet={cabinet} evaluated={evaluated} selection={selection} selectedIds={selectedIds} onSelect={select} onRename={(id,label)=>{try{commit(renameItem(snapshot.committed,id,label));}catch(e){setNotice((e as Error).message,true);}}} hiddenIds={hiddenIds} onToggleVisibility={id=>setHiddenIds(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id])}/>
    <div className="canvas-area"><Viewport hiddenIds={hiddenIds} onToggleDoors={movableIds.length?toggleFronts:undefined} doorsOpen={doorsOpen} simple cabinet={cabinet} evaluated={evaluated} selection={selection} selectedIds={selectedIds} theme={theme} preview={!!snapshot.preview} cutaway={false} plinthVisible frontsVisible doorAngles={doorAngles}
@@ -300,8 +309,9 @@ export function App(){
    </aside>
   </main>
   <AssemblyWorkspace notice={workspace==='assembly'?notification:null} theme={theme} active={workspace==='assembly'} buildCabinet={snapshot.committed} apiRef={assemblyApi} onHistory={setAssemblyHistory} onEdit={(next,itemId)=>{if(commit(next,true,false)){linkAssemblyBuild({itemId,cabinetId:next.id});workingCopy.current!.link(store.getSnapshot().committed,null);setSelection(next.id);}}}/>
-  <CncWorkspace historyRef={cncHistory} onHistory={setCutHistory} active={workspace==='cnc'} evaluated={evaluated} theme={theme} bitDiameter={cnc(cabinet).bitDiameter} allowance={cnc(cabinet).tolerance}
-    settings={sheetSettings} onSettings={(key,stock)=>setSheetSettings(old=>({...old,[key]:stock}))}
+  <StairsWorkspace onChange={setStairPlan} onCut={stairs=>{setStairPlan(stairs);setCutSource('stairs');setWorkspace('cnc');}} apiRef={stairsApi} onHistory={setStairsHistory} active={workspace==='stairs'} theme={theme} notice={workspace==='stairs'&&notice?<Notice message={notice} error={noticeError} onDismiss={()=>setNotice('')}/>:undefined}/>
+  <CncWorkspace sourceIssues={cutSource==='stairs'?stairMachining?.issues:undefined} source={cutSource} onSourceChange={setCutSource} partsOverride={cutSource==='stairs'?stairCutParts:undefined} historyRef={cncHistory} onHistory={setCutHistory} active={workspace==='cnc'} evaluated={evaluated} theme={theme} bitDiameter={cutSource==='stairs'&&stairPlan?assemblySettings(stairPlan).cutterDiameter:cnc(cabinet).bitDiameter} allowance={cutSource==='stairs'&&stairPlan?assemblySettings(stairPlan).clearance:cnc(cabinet).tolerance}
+    settings={cutSource==='stairs'?stairSheetSettings:sheetSettings} onSettings={(key,stock)=>(cutSource==='stairs'?setStairSheetSettings:setSheetSettings)(old=>({...old,[key]:stock}))}
     notice={notification} onNotice={setNotice} onReview={id=>{setSelection(id??cabinet.id);setWorkspace('box');}}/>
 
 

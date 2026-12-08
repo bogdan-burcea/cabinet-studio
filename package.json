@@ -21,7 +21,8 @@
     "react-dom": "19.2.0",
     "replicad": "1.2.1",
     "replicad-opencascadejs": "1.2.1",
-    "three": "0.180.0"
+    "three": "0.180.0",
+    "three-bvh-csg": "0.0.17"
   },
   "devDependencies": {
     "@types/react": "19.2.2",

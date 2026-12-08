@@ -37,8 +37,8 @@ function occupy(free: Rect[], used: Rect) {
 }
 
 function findPlacement<P extends NestPart>(free: Rect[], part: P, stock: StockSheet, strategy: 'area' | 'short' | 'long', forcedTurns?:boolean[],rank?:number[]) {
-  // Stock grain runs along its width. Grain along the part's V axis needs a quarter turn.
-  const turns = forcedTurns??(part.grain === 'v' ? [true] : part.grain === 'u' || !stock.rotate || part.width === part.height ? [false] : [false, true]);
+  // Plywood nesting is orientation-free; retained grain/rotate fields are file metadata.
+  const turns = forcedTurns??(part.width===part.height?[false]:[false,true]);
   let choice: Placement<P> | undefined;
   let best = Infinity, tie = Infinity;
   for (const rotated of turns) {
@@ -71,7 +71,6 @@ function pack<P extends NestPart>(parts: P[], stock: StockSheet, strategy: 'area
     let placed: Placement<P> | undefined;
     const find=(free:Rect[],p:P,rank?:number[])=>{
       const turn=overrides[p.id]?.rotated;
-      if(turn!==undefined&&p.grain!=='none'&&turn!==(p.grain==='v'))return undefined;
       return findPlacement(free,p,stock,strategy,turn===undefined?undefined:[turn],rank);
     };
     for(const candidate of sheets){
@@ -141,6 +140,11 @@ export function nestStock<P extends NestPart>(parts: readonly P[], stock: StockS
       consider([first,second,...orders[1].filter(p=>p!==first&&p!==second)]);
     }
   }
+  // Free rotation must never cost an extra sheet compared with an unturned
+  // baseline. Keep explicit user turns in both candidates.
+  const fixed=Object.fromEntries(parts.map(p=>[p.id,{rotated:overrides[p.id]?.rotated??false}]));
+  const baseline=pack(orders[0],stock,'short',fixed);
+  if(baseline.unplaced.length<best.unplaced.length||baseline.unplaced.length===best.unplaced.length&&baseline.sheets.length<best.sheets.length)best=baseline;
   return {unplaced:best.unplaced,sheets:best.sheets};
 }
 
@@ -166,6 +170,6 @@ export type NestOverride={rotated?:boolean};
 /** Quarter-turn choices constrain rotation only; sheet assignment stays automatic. */
 export function nestAssignedStock<P extends NestPart>(parts:readonly P[],stock:StockSheet,overrides:Record<string,NestOverride>){
  const result=nestStock(parts,stock,overrides);
- if(result.unplaced.some(p=>overrides[p.id]?.rotated!==undefined))throw Error('A requested rotation cannot fit the stock size or grain. Use the other rotation or a compatible sheet size.');
+ if(result.unplaced.some(p=>overrides[p.id]?.rotated!==undefined))throw Error('A requested rotation cannot fit the stock size. Use the other rotation or a compatible sheet size.');
  return result;
 }

@@ -1,0 +1,22 @@
+.stairs-part-groups{display:grid;gap:var(--spacing-50);margin-top:var(--spacing-200)}
+.stairs-workspace .tree-item{width:100%;text-align:left}
+.stairs-part-groups .tree-item small{margin-left:auto}
+.stairs-parts{margin-top:var(--spacing-150);padding-left:var(--spacing-150)}
+.stairs-values{display:grid;gap:var(--spacing-100);margin:var(--spacing-200) 0}
+.stairs-values>div{display:flex;justify-content:space-between;gap:var(--spacing-150)}
+.stairs-values dt{color:var(--color-foreground-secondary);font-size:var(--font-size-small)}
+.stairs-values dd{margin:0;font-variant-numeric:tabular-nums}
+.stairs-part-preview{margin:var(--spacing-200) 0;background:var(--color-background-secondary);border-radius:var(--border-radius-100);padding:var(--spacing-100)}
+.stairs-part-preview svg{display:block;width:100%;height:160px;color:var(--color-foreground-primary)}
+.stairs-workspace .full-width-button+.full-width-button{margin-top:var(--spacing-100)}
+.stairs-feedback{padding:var(--spacing-200);margin:var(--spacing-100) var(--spacing-200);border-left:3px solid var(--color-foreground-attention);font-size:var(--font-size-small)}
+
+@media(max-width:600px){.simple-workspace .stairs-workspace .elements-panel .panel-heading{display:flex}.stairs-workspace .stairs-part-groups{display:flex;margin-top:0}.stairs-parts{display:flex;overflow:auto;max-height:120px;padding:0}.stairs-parts .tree-item{flex:none;width:auto}.stairs-viewport-summary{gap:var(--spacing-100)}}
+
+.cnc-elements .cnc-source-selector{padding:var(--spacing-200) 0;border-bottom:1px solid var(--color-border-subtle)}
+.cnc-elements .cnc-source-selector .construction-choice{margin:0}
+.cnc-elements .cnc-source-selector .select{display:block;width:100%;min-width:0}
+.cnc-elements .cnc-source-selector select{width:100%;min-width:0}
+
+.stairs-viewport .stairs-dimension-label{visibility:hidden;z-index:2;pointer-events:auto}
+.stairs-dimension-lines{color:var(--color-foreground-accent)}

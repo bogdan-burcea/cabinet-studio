@@ -2,7 +2,7 @@ import {PartDrawing} from './PartDrawing';
 import {PlacementHistory} from '../cnc/placement-history';
 import {sheetSelection,sharedStockEdits} from '../cnc/selection';
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode,type RefObject} from 'react';
-import {flattenParts,flatPreview,type FaceSign} from '../cnc/parts';
+import {flattenParts,flatPreview,type FaceSign,type FlatPart} from '../cnc/parts';
 import {validStock,type StockSheet,type NestOverride} from '../cnc/nesting';
 import {planSheets,sheetOverview,stockOffcuts,type SheetSettings} from '../cnc/layout';
 import {cutterLimit} from '../cnc/tooling';
@@ -23,12 +23,15 @@ import {DrillingDetails} from './DrillingDetails';
 const stockPresets=[[1220,1220],[2440,1220],[2500,1250],[2800,2070],[3050,1525]] as const;
 const rounded=(n:number)=>+n.toFixed(2);
 
-export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,settings,onSettings,notice,onReview,onNotice,historyRef,onHistory}:{
+export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,settings,onSettings,notice,onReview,onNotice,historyRef,onHistory,partsOverride,sourceIssues,source='cabinet',onSourceChange}:{
  historyRef:RefObject<PlacementHistory|null>;onHistory(value:{canUndo:boolean;canRedo:boolean}):void;
  active:boolean;evaluated:EvaluatedCabinet;theme:ThemeName;bitDiameter:number;allowance:number;settings:SheetSettings;
  onSettings(key:string,stock:StockSheet):void;notice:ReactNode;onReview(id?:string):void;onNotice(message:string,error?:boolean):void;
+ sourceIssues?:string[];partsOverride?:FlatPart[];source?:'cabinet'|'stairs';onSourceChange?(source:'cabinet'|'stairs'):void;
 }){
- const [history]=useState(()=>new PlacementHistory());
+ const [histories]=useState(()=>new Map<string,PlacementHistory>());
+ if(!histories.has(source))histories.set(source,new PlacementHistory());
+ const history=histories.get(source)!;
  const historyState=useSyncExternalStore(history.subscribe,history.getSnapshot),overrides=historyState.choices;
  useEffect(()=>{historyRef.current=history;return()=>{historyRef.current=null;};},[history,historyRef]);
  useEffect(()=>{onHistory({canUndo:historyState.canUndo,canRedo:historyState.canRedo});},[historyState.canUndo,historyState.canRedo,onHistory]);
@@ -38,7 +41,7 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
  const exporting=useRef(false),lastPlan=useRef<EvaluatedCabinet|undefined>(undefined);
  if(active)lastPlan.current=evaluated;
  const model=lastPlan.current;
- const parts=useMemo(()=>model?flattenParts(model):[],[model]);
+ const parts=useMemo(()=>partsOverride??(model?flattenParts(model):[]),[model,partsOverride]);
  const packed=useMemo(()=>{try{return {plan:planSheets(parts,settings,allowance,overrides),reset:false};}catch{return {plan:planSheets(parts,settings,allowance),reset:true};}},[parts,settings,allowance,overrides]);
  const {groups,sheets,unplaced}=packed.plan;
  useEffect(()=>{if(packed.reset){history.reset();onNotice('Requested rotations no longer fit. The layout was automatically rearranged.',true);}},[packed.reset]);
@@ -71,7 +74,7 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
  const scene:CncScene=isolated&&part?{key:'part/'+part.id,width:part.width,height:part.height,stock:false,margin:0,
   parts:[{part,x:0,y:0,width:part.width,height:part.height,rotated:false}]}:overview;
  const chosen=options&&stockPresets.find(([w,h])=>w===options.width&&h===options.height);
- const review=evaluated.issues.filter(issue=>issue.code.startsWith('machining-')&&(!part||issue.featureId===part.id||issue.relatedIds?.includes(part.id)));
+ const review=partsOverride?[]:evaluated.issues.filter(issue=>issue.code.startsWith('machining-')&&(!part||issue.featureId===part.id||issue.relatedIds?.includes(part.id)));
 
  function choose(id:string,additive=false){setSelectedIds(current=>sheetSelection(current,id,additive,sheets.map(s=>s.id),entry?.id));setReverse(false);setExpanded(false);}
  function changeStock(patch:Partial<StockSheet>){
@@ -87,7 +90,7 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
   try{const plan=planSheets(parts,settings,allowance,next);if(plan.unplaced.some(p=>p.id===partId))throw Error('The rotated part does not fit the stock size.');history.commit(next);choose(partId);}
   catch(error){onNotice((error as Error).message,true);}
  }
- function rotatePart(){if(!part||!placement)return;if(part.grain!=='none'){onNotice('This part follows stock grain and cannot be quarter-turned.',true);return;}repack(part.id,{rotated:!placement.rotated});}
+ function rotatePart(){if(!part||!placement)return;repack(part.id,{rotated:!placement.rotated});}
  async function exportStep(){
   if(!entry||exporting.current)return;
   exporting.current=true;setProgress('Preparing STEP…');
@@ -117,10 +120,13 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
   onPreview={()=>{}} onCommit={value=>changeStock({[key]:value})} onCancel={()=>{}}/>;
  const toolParts=part?[part]:entry?.sheet.placements.map(p=>p.part)??[];
 
- return <div className="workspace cnc-workspace" id="workspace-cnc" role="tabpanel" aria-labelledby="workspace-tab-2" hidden={!active}>
-  {parts.length>0&&<>
+ return <div className="workspace cnc-workspace" id="workspace-cnc" role="tabpanel" aria-labelledby="workspace-tab-3" hidden={!active}>
+  <>
    <aside className="elements-panel cnc-elements" aria-label="CNC elements">
       <div className="panel-heading"><h2>Layout</h2><span className="count-badge">{parts.length} parts</span></div>
+
+      {onSourceChange&&<div className="cnc-source-selector"><label className="construction-choice">Cut source<span className="select select--fluid"><select aria-label="Cut source" value={source} onChange={e=>onSourceChange(e.target.value as 'cabinet'|'stairs')}><option value="cabinet">Cabinet</option><option value="stairs">Stairs</option></select><Icon name="chevron" size={12}/></span></label></div>}
+      {sourceIssues?.length?<div className="stairs-feedback" role="alert">{sourceIssues.join(" ")} Return to Stairs to adjust the kit.</div>:null}
       <StructureGroup title="Sheets" count={sheets.length}>
        {sheets.map(s=><button type="button" className="tree-item" key={s.id} aria-pressed={selectedIds.length?selectedIds.includes(s.id):entry?.id===s.id} onClick={event=>choose(s.id,event.shiftKey||event.metaKey||event.ctrlKey)}>
         <Icon name="panel" size={20}/><span>{s.label}</span><small>{s.thickness} mm</small>
@@ -158,7 +164,6 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
       <option value="">Custom size</option></select><Icon name="chevron" size={12}/></span></label>
      <FieldPair>{field('width','Sheet width')}{field('height','Sheet height')}</FieldPair>
      <FieldPair>{field('margin','Edge margin')}{field('gap','Part gap')}</FieldPair>
-     <Checkbox className="cnc-rotate" checked={options.rotate} onChange={e=>changeStock({rotate:e.target.checked})}>Rotate parts without grain</Checkbox>
      <div className="data-row"><span>Effective part gap</span><strong>{rounded(options.gap+allowance)} mm</strong></div>
      <div className="data-row"><span>Fit allowance included</span><strong>{allowance} mm</strong></div>
      <div className="data-row"><span>Sheet utilization</span><strong>{Math.round((entry?.sheet.utilization??0)*100)}%</strong></div>
@@ -180,7 +185,7 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
      <p className="field-note">STL for Kiri:Moto · millimetres · stock body excluded.</p>
      {progress&&<p className="field-note" role="status">{progress}</p>}
     </Section></>}
-    {evaluated.drawers.drawers.length>0&&<Section title="Drawer preparation"><p className="field-note">Drawer boards are included. Prepare the runner, front brackets, and board-to-metal fixings using the matched Blum assembly instructions and template.</p></Section>}
+    {!partsOverride&&evaluated.drawers.drawers.length>0&&<Section title="Drawer preparation"><p className="field-note">Drawer boards are included. Prepare the runner, front brackets, and board-to-metal fixings using the matched Blum assembly instructions and template.</p></Section>}
     <Section title="Cut bits">
      <DrillingDetails holes={parts.flatMap(p=>p.holes)} cutter={bitDiameter} limit={cutterLimit(parts)}/>
     </Section>
@@ -193,6 +198,6 @@ export function CncWorkspace({active,evaluated,theme,bitDiameter,allowance,setti
      </Section>}
 
    </aside>
-  </>}
+  </>
  </div>;
 }

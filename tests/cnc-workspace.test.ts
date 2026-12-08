@@ -35,10 +35,10 @@ test('nesting places each fitting part once, obeys margins and gap and reports o
   }
 });
 
-test('stock grain is aligned and the rotation switch controls ungrained parts', () => {
+test('plywood parts rotate freely regardless of stored grain or legacy rotation settings', () => {
   const stock = {...defaultSheet, width: 400, height: 800, rotate: false};
   const layout = nestStock([makePart('u',600,300,'u'),makePart('v',600,300,'v'),makePart('plain',600,300)], stock);
-  assert.deepEqual(layout.unplaced.map(p => p.id).sort(), ['plain','u']);
+  assert.deepEqual(layout.unplaced, []);assert.equal(layout.sheets.flatMap(s=>s.placements).length,3);assert.ok(layout.sheets.every(s=>s.placements.every(p=>p.rotated)));
   assert.equal(layout.sheets[0].placements[0].rotated, true);
   assert.equal(nestStock([makePart('plain',600,300)], {...stock, rotate:true}).sheets[0].placements[0].rotated, true);
   assert.throws(() => nestStock([], {...stock, margin: 200}), /usable stock/);
@@ -112,4 +112,10 @@ test('mixed sheet sizes use fixed gutters without reserving the largest width fo
  assert.deepEqual(positions,[{x:170,y:170},{x:1560,y:170},{x:170,y:1560}]);
  assert.equal(width,2950);
  assert.equal(height,2950);
+});
+
+test('free rotation combines mixed orientations on fewer plywood sheets without losing intent or clearance',()=>{
+ const parts=[makePart('a',700,400,'u'),makePart('b',400,700,'v')],stock={...defaultSheet,width:1100,height:800,margin:10,gap:8,rotate:false},before=JSON.stringify(parts),layout=nestStock(parts,stock);
+ assert.equal(layout.unplaced.length,0);assert.equal(layout.sheets.length,1);assert.equal(JSON.stringify(parts),before);assert.ok(layout.sheets[0].placements.some(p=>p.rotated));
+ const [a,b]=layout.sheets[0].placements;assert.ok(a.x+a.width+8<=b.x+.001||b.x+b.width+8<=a.x+.001||a.y+a.height+8<=b.y+.001||b.y+b.height+8<=a.y+.001);
 });

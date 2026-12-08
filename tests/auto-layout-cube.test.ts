@@ -11,9 +11,9 @@ test('dynamic cavity filling saves one whole 1220 sheet on a previously three-sh
  }
  assert.deepEqual(nestStock([...parts].reverse(),stock),result);
 });
-test('rotation-only layouts still run the complete optimiser and honour grain',()=>{
+test('manual quarter turns still run the complete optimiser without grain restrictions',()=>{
  const stock={...defaultSheet,width:1220,height:1220,gap:8.2},rotated=nestAssignedStock(parts,stock,{p0:{rotated:true}});assert.equal(rotated.sheets.flatMap(s=>s.placements).find(p=>p.part.id==='p0')!.rotated,true);
- assert.throws(()=>nestAssignedStock([{...parts[0],grain:'u'}],stock,{p0:{rotated:true}}),/grain/);
+ assert.equal(nestAssignedStock([{...parts[0],grain:'u'}],stock,{p0:{rotated:true}}).sheets[0].placements[0].rotated,true);
 });
 test('3D uses perspective and elevation buttons automatically use parallel projection',()=>{
  assert.equal(perspectiveView('perspective'),true);assert.equal(perspectiveView('isometric'),true);
